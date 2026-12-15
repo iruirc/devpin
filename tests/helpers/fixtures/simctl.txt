@@ -3,6 +3,8 @@
     Test Phone (99999999-0000-0000-0000-000000000000-X) (Shutdown)
     Test Phone (dup) (11111111-2222-3333-4444-555555555555) (Booted)
     Twin Phone (AAAAAAAA-0000-0000-0000-000000000001) (Shutdown)
+    Shared Phone (DDDDDDDD-0000-0000-0000-000000000003) (Shutdown)
+    Comma, Phone (EEEEEEEE-0000-0000-0000-000000000004) (Shutdown)
     Old Phone (BBBBBBBB-0000-0000-0000-000000000000) (Shutdown) (unavailable, runtime profile not found)
 -- iOS 26.0 --
     Twin Phone (AAAAAAAA-0000-0000-0000-000000000002) (Shutdown) 

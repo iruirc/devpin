@@ -550,6 +550,81 @@ resolve_device() {
   return 1
 }
 
+# refuse_by_id <file>: the reason a git-tracked default is not written by id.
+refuse_by_id() {
+  print -u2 -r -- "devpin: $1 is shared through git — write the device by name (platform=…,name=…), not by id; a simulator's id differs on every machine"
+}
+
+# resolve_by_name <arg> <file>: sets USE_VALUE to the destination <arg> stands for, written by name
+# (platform=…,name=…), for the git-tracked <file> the refusals name. Returns 0, 1 (refused, the
+# reason printed) or 2 (not a device at all: the caller calls usage).
+resolve_by_name() {
+  local arg=$1 file=$2 part row id name value
+  USE_VALUE=""
+  [[ -n $arg && $arg != *$'\n'* ]] || return 2
+  if [[ $arg == booted ]]; then
+    print -u2 -r -- "devpin: 'booted' is refused — with two simulators booted it would pick either; pass a name or UDID (see devpin list)"
+    return 1
+  fi
+
+  if [[ $arg == *platform=* ]]; then
+    local has_platform=0
+    for part in "${(@s:,:)arg}"; do
+      [[ $part == id=* ]] && { refuse_by_id "$file"; return 1 }
+      [[ $part == platform=?* ]] && has_platform=1
+    done
+    (( has_platform )) || return 2
+    USE_VALUE=$arg
+    return 0
+  fi
+
+  if ! load_choices; then
+    print -u2 -r -- "devpin: xcrun simctl list devices failed — cannot look up '$arg'; pass a platform= string to write it as is"
+    return 1
+  fi
+
+  local -a found
+  for row in "${SIM_ROWS[@]}"; do
+    [[ ${(U)${row%% *}} == "${(U)arg}" ]] && found=( "platform=iOS Simulator,name=${row#* }" )
+  done
+  if (( ! $#found )); then
+    for row in "${DEV_ROWS[@]}"; do
+      [[ ${row%% *} == "$arg" ]] && found=( "platform=iOS,name=${row#* }" )
+    done
+  fi
+  if (( ! $#found )); then
+    for row in "${SIM_ROWS[@]}"; do
+      value="platform=iOS Simulator,name=${row#* }"
+      [[ ${row#* } == "$arg" ]] && (( ! ${found[(Ie)$value]} )) && found+=( "$value" )
+    done
+    for row in "${DEV_ROWS[@]}"; do
+      value="platform=iOS,name=${row#* }"
+      [[ ${row#* } == "$arg" ]] && (( ! ${found[(Ie)$value]} )) && found+=( "$value" )
+    done
+  fi
+
+  if (( $#found == 1 )); then
+    name=${found[1]#*,name=}
+    if [[ $name == *,* ]]; then
+      refuse_by_id "$file"
+      print -u2 -r -- "devpin: its name holds a comma — rename the device, or pass a platform= string"
+      return 1
+    fi
+    USE_VALUE=${found[1]}
+    return 0
+  elif (( $#found > 1 )); then
+    print -u2 -r -- "devpin: '$arg' names $#found devices — pass one of them:"
+    for part in "${found[@]}"; do print -u2 -r -- "  $part"; done
+    return 1
+  fi
+
+  print -u2 -r -- "devpin: no available simulator or paired phone '$arg' — see devpin list"
+  if [[ $DEVICECTL_STATE == unavailable ]]; then
+    print -u2 -r -- "devpin: xcrun devicectl unavailable — paired phones were not searched"
+  fi
+  return 1
+}
+
 # write_atomic <dir> <file> <value>: writes <dir>/<file> through a temporary file beside it, then
 # mv. The file gets the mode the user's umask allows (mktemp creates 0600). Returns 0 written,
 # 1 failed. An interrupt removes the temporary file.
@@ -889,7 +964,7 @@ cmd_init() {
 
   local rc=0
   if (( have_device )); then
-    resolve_device "$device" || rc=$?
+    resolve_by_name "$device" .devpin/default || rc=$?
     (( rc != 2 )) || usage
     (( rc == 0 )) || exit 1
   fi

@@ -16,10 +16,13 @@ row() { printf '  %-36s %s\n' "$1" "$2"; }
     'Simulators:' \
     "$(row 'Test Phone (dup)' "$SIM_ID")" \
     "$(row 'Twin Phone' "$TWIN_ID_1")" \
+    "$(row 'Shared Phone' "$SHARED_SIM_ID")" \
+    "$(row 'Comma, Phone' "$COMMA_ID")" \
     "$(row 'Twin Phone' "$TWIN_ID_2")" \
     'Devices:' \
     "$(row 'Other Phone' "$OTHER_DEV_ID")" \
-    "$(row 'Dev Phone' "$DEV_ID")")"
+    "$(row 'Dev Phone' "$DEV_ID")" \
+    "$(row 'Shared Phone' "$SHARED_DEV_ID")")"
   [ "$output" = "$expected" ]
   [ -z "$stderr" ]
   refute_contains "$output" "My Watch"
@@ -36,6 +39,8 @@ row() { printf '  %-36s %s\n' "$1" "$2"; }
     'Simulators:' \
     "$(row 'Test Phone (dup)' "$SIM_ID")" \
     "$(row 'Twin Phone' "$TWIN_ID_1")" \
+    "$(row 'Shared Phone' "$SHARED_SIM_ID")" \
+    "$(row 'Comma, Phone' "$COMMA_ID")" \
     "$(row 'Twin Phone' "$TWIN_ID_2")")"
   [ "$output" = "$expected" ]
   assert_contains "$stderr" "devicectl unavailable"

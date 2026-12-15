@@ -39,16 +39,18 @@ version_xy() { devpin --version | cut -d. -f1,2; }
   run --separate-stderr devpin init --default "Dev Phone"
   [ "$status" -eq 0 ]
   assert_contains "$output" "created .devpin/config, created .devpin/default"
-  [ "$(cat .devpin/default)" = "$DEV,id=$DEV_ID" ]
+  [ "$(cat .devpin/default)" = "$DEV,name=Dev Phone" ]
   run --separate-stderr devpin get
   [ "$status" -eq 0 ]
-  [ "$output" = "$DEV,id=$DEV_ID" ]
+  [ "$output" = "$DEV,name=Dev Phone" ]
 }
 
 @test "--default refuses an ambiguous device before creating anything" {
-  run --separate-stderr devpin init --default "Twin Phone"
+  run --separate-stderr devpin init --default "Shared Phone"
   [ "$status" -eq 1 ]
-  assert_contains "$stderr" "'Twin Phone' names 2 devices"
+  assert_contains "$stderr" "'Shared Phone' names 2 devices"
+  assert_contains "$stderr" "$SIM,name=Shared Phone"
+  assert_contains "$stderr" "$DEV,name=Shared Phone"
   [ ! -e .devpin ]
   [ ! -s .gitignore ]
 }
@@ -89,7 +91,7 @@ version_xy() { devpin --version | cut -d. -f1,2; }
   for p in pkgA pkgB; do
     d="$WORK/tree/packages/$p"
     [ -d "$d/.devpin" ]
-    [ "$(cat "$d/.devpin/default")" = "$DEV,id=$DEV_ID" ]
+    [ "$(cat "$d/.devpin/default")" = "$DEV,name=Dev Phone" ]
     [ "$(grep -cxF '.devpin/*local' "$d/.gitignore")" -eq 1 ]
     [ ! -e "$d/.devpin/config" ]
   done
@@ -141,4 +143,59 @@ version_xy() { devpin --version | cut -d. -f1,2; }
   assert_contains "$stderr" "devpin: 'booted' is refused — with two simulators booted it would pick either; pass a name or UDID (see devpin list)"
   [ ! -e .devpin ]
   [ ! -s .gitignore ]
+}
+
+@test "--default writes a UDID by the simulator's name" {
+  run --separate-stderr devpin init --default "$TWIN_ID_2"
+  [ "$status" -eq 0 ]
+  [ "$(cat .devpin/default)" = "$SIM,name=Twin Phone" ]
+}
+
+@test "--default takes a lower-case UDID" {
+  run --separate-stderr devpin init --default "$(printf '%s' "$SHARED_SIM_ID" | tr 'A-Z' 'a-z')"
+  [ "$status" -eq 0 ]
+  [ "$(cat .devpin/default)" = "$SIM,name=Shared Phone" ]
+}
+
+@test "--default writes a phone UDID by the phone's name" {
+  run --separate-stderr devpin init --default "$SHARED_DEV_ID"
+  [ "$status" -eq 0 ]
+  [ "$(cat .devpin/default)" = "$DEV,name=Shared Phone" ]
+}
+
+@test "--default accepts one name on two runtimes" {
+  run --separate-stderr devpin init --default "Twin Phone"
+  [ "$status" -eq 0 ]
+  [ "$(cat .devpin/default)" = "$SIM,name=Twin Phone" ]
+}
+
+@test "--default refuses an id before creating anything" {
+  run --separate-stderr devpin init --default "$SIM,id=$SIM_ID"
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "devpin: .devpin/default is shared through git — write the device by name (platform=…,name=…), not by id; a simulator's id differs on every machine" ]
+  [ ! -e .devpin ]
+  [ ! -s .gitignore ]
+}
+
+@test "--default refuses a device whose name holds a comma" {
+  run --separate-stderr devpin init --default "$COMMA_ID"
+  [ "$status" -eq 1 ]
+  assert_contains "$stderr" "devpin: .devpin/default is shared through git — write the device by name"
+  assert_contains "$stderr" "devpin: its name holds a comma — rename the device, or pass a platform= string"
+  [ ! -e .devpin ]
+}
+
+@test "--default writes a platform= string by name as given" {
+  export XCRUN_RECORD="$WORK/xcrun.log"
+  run --separate-stderr devpin init --default "$SIM,name=iPhone 17 Pro"
+  [ "$status" -eq 0 ]
+  [ "$(cat .devpin/default)" = "$SIM,name=iPhone 17 Pro" ]
+  [ "$(xcrun_calls simctl)" -eq 0 ]
+}
+
+@test "--default refuses an unknown device" {
+  run --separate-stderr devpin init --default "No Such Phone"
+  [ "$status" -eq 1 ]
+  assert_contains "$stderr" "no available simulator or paired phone 'No Such Phone' — see devpin list"
+  [ ! -e .devpin ]
 }
