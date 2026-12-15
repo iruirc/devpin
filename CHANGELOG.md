@@ -6,6 +6,27 @@ All notable changes to devpin are listed here. The format follows
 
 ## Unreleased
 
+### Upgrading
+
+- `devpin check` with packages now fails for a project whose package `.devpin/default` differs from the
+  app's or is missing. Fix it with `devpin use --default <device>` from the app and a commit in each
+  repository. A project that relies on the check sets `requires 1.2` in its `config`.
+
+### Added
+
+- `devpin use --default <device>` writes the project's main device, by name, into `.devpin/default`
+  (or `S.default` with `--slot S`) of the app and every package, leaves a file that already holds it
+  untouched, and names the repositories to commit; it makes no commit.
+- `devpin check` compares every package's `.devpin/default`, and each `S.default` the app has, with the
+  app's, and reports a package whose value differs or whose main default is missing.
+
+### Changed
+
+- `devpin init --default` writes the device by name (`platform=…,name=…`) and refuses an `id=`, since
+  `default` is shared through git and a simulator's UDID differs on every machine.
+- `devpin check` prints `✓ No hardcoded destination, undeclared slot or differing default in N
+  repositories.` when clean.
+
 ## 1.1.0 — 2026-11-27
 
 ### Added

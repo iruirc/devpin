@@ -22,7 +22,8 @@ Usage: devpin [--root <dir>] <command>
   use --default [--slot S] [--only-root | [--packages <glob>]…] <device>
                                           write the main device into .devpin/*default
   init [--default <device>]               create .devpin/
-  check [--packages <glob>]…              find devices and undeclared slots written into commands
+  check [--packages <glob>]…              find devices and undeclared slots written into commands,
+                                          and packages whose default is not the root's
   --version
 USAGE
 }

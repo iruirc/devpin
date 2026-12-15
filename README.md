@@ -56,7 +56,12 @@ warns when git does not ignore the file it wrote.
 A value is the first non-blank line of its file, stripped of surrounding whitespace (a `\r` from a
 Windows editor included). A file of whitespace alone reads as absent. A value is an
 `xcodebuild -destination` string: `platform=iOS Simulator,id=<UDID>`, or `platform=iOS,id=<UDID>` for a
-phone. You may write `name=…` by hand; `devpin use` always writes `id=`.
+phone, or `platform=iOS Simulator,name=<name>`.
+
+`devpin use` writes `id=` into `local`: that file is one machine's, and a UDID names one device
+exactly. `devpin use --default` and `devpin init --default` write `name=` into `default` and refuse
+an `id=`: `default` is in git and read on every machine, and a simulator's UDID differs on each one and
+changes when the simulator is recreated.
 
 ## config
 
@@ -248,18 +253,48 @@ temporary file beside the target, then `mv`.
 
 Removes `local` (or `S.local`) in the same repositories, so `default`, or the main slot, applies again.
 
+### `devpin use --default [--slot S] [--only-root | [--packages <glob>]…] <device>`
+
+Writes the project's main device, `.devpin/default` (or `S.default`), into the app and every package of
+the list, the same list `use` writes to. The device is written by name:
+
+- a name gives `platform=iOS Simulator,name=<name>` (or `platform=iOS,name=<name>` for a paired
+  phone); one name on several runtimes is fine, `xcodebuild` picks among them; a name a simulator and
+  a phone share is refused;
+- a UDID is written as the name of its device;
+- a `platform=` string is written as given, unless it holds `id=`, which is refused, as is a device
+  whose name holds a comma.
+
+```
+$ devpin use --default "iPhone 17 Pro"
+.devpin/default <- platform=iOS Simulator,name=iPhone 17 Pro:
+  MyApp                        unchanged
+  ../packages/pkgA             written
+  ../packages/pkgB             written
+commit .devpin/default in: ../packages/pkgA, ../packages/pkgB
+```
+
+A file that already holds the value is left alone (`unchanged`); a repeat run changes nothing. It makes
+no commit: the files are in different repositories, and the last line names the ones to commit. It
+warns when `DEVPIN_DESTINATION` (`DEVPIN_DESTINATION_<S>`), or a `local` (`S.local`) in the app,
+overrides the written value on this machine, and when git ignores the file it wrote. `--reset` does not
+combine with `--default` (exit 2).
+
+**Changing the main device.** Run `devpin use --default <device>` from the app, then commit
+`.devpin/default` in each repository it names. `devpin check` fails on a package left behind.
+
 ### `devpin init [--default <device>]`
 
-Creates `.devpin/` with a `config` skeleton, a `default` when `--default` is given (the device resolved
-as `use` resolves it), and appends `.devpin/*local` to `.gitignore`. When the `config` already lists
+Creates `.devpin/` with a `config` skeleton, a `default` when `--default` is given (the device written
+by name, as `use --default` writes it; an `id=` is refused), and appends `.devpin/*local` to `.gitignore`. When the `config` already lists
 `packages`, it does the same in every package, without `config`. It never overwrites a file and says
 what it kept. The root is the `--root` directory, else the top of the enclosing git repository, else the
 working directory.
 
 ### `devpin check [--packages <glob>]…`
 
-Fails on a device written into a command, or on a slot the project does not declare. See the next
-section. Exit 0 clean, 1 findings.
+Fails on a device written into a command, on a slot the project does not declare, or on a package whose
+`default` is not the app's. See the next section. Exit 0 clean, 1 findings.
 
 ### `devpin --version`
 
@@ -304,13 +339,22 @@ those pass, so `--slot S` or `--slot NAME` in prose is read as the slot `S` or `
 A literal assigned to `DESTINATION`, `DEST` or `SIMULATOR` is a finding whatever it holds: `DEST=dist`
 in a Makefile is reported too. Name such a file in `check-ignore`, or rename the variable.
 
+**Package defaults.** Every package of the list must hold the app's main device. `check` compares each
+package's `.devpin/default` with the app's, as strings read as `get` reads them (no device lookup), and
+reports a package whose value differs or which has none. For each `S.default` in the app it does the
+same, except that a package without `S.default` passes: its slot falls back to its main device. `local`
+files are never compared. When the app has no `default`, nothing is compared. The comparison needs no
+`config` line, and runs whatever the list's source; a package with its own `config` is compared too.
+
 A repository that git cannot read (a damaged `.git`, a `GIT_DIR` pointing nowhere) is not reported
 clean: `check` exits 1 and names it.
 
 **Output.** `path:line:text` per finding, grouped by repository and relative to the app's root; a line
-holding both kinds is printed once. Then, on stderr, a total with its fix for each kind found; the
-slot line names every undeclared slot, and the fix names the first. Colour only when stdout is a
-terminal. A clean run prints `✓ No hardcoded destination or undeclared slot in N repositories.`
+holding both kinds is printed once; a package's default findings come first in its group. Then, on
+stderr, a total with its fix for each kind found; the slot line names every undeclared slot, and the
+fix names the first; a default line gives the `use --default` command that writes the app's value.
+Colour only when stdout is a terminal. A clean run prints
+`✓ No hardcoded destination, undeclared slot or differing default in N repositories.`
 
 ```
 $ devpin check
@@ -322,11 +366,22 @@ devpin: 1 hardcoded destinations — take the device from devpin get, or write i
 devpin: 1 undeclared slot (runer) — declare it with 'slot runer' in MyApp/.devpin/config, or fix the spelling
 ```
 
+```
+$ devpin check
+✗ ../packages/pkgA
+.devpin/default: platform=iOS Simulator,name=iPhone 16 Pro — the root has platform=iOS Simulator,name=iPhone 17 Pro
+✗ ../packages/pkgB
+.devpin/default: missing — the root has platform=iOS Simulator,name=iPhone 17 Pro
+devpin: 2 packages differ from MyApp/.devpin/default — run devpin use --default 'platform=iOS Simulator,name=iPhone 17 Pro' from the root, then commit each repository
+```
+
 **Run it from the app.** Only the app knows the slots, so the slot finding needs its `config`. In a
 repository without a `.devpin/config`, a package for one, `check` skips that rule, and when a file it
 reads holds `--slot` after the word `devpin` (not for `DEVPIN_DESTINATION_X`) it says so on stderr, exit
 code unchanged: `devpin: slots are not checked here —
-no .devpin/config; run devpin check from the project root`.
+no .devpin/config; run devpin check from the project root`. With no package list there is nothing to
+compare a `default` with, and `check` says that too: `devpin: .devpin/default is not compared here — no
+package list; run devpin check from the project root`.
 
 Where to run it is the project's choice: in CI, in a pre-commit hook, on the first line of a build
 script. devpin wires it into nothing. `check-ignore` keeps out what should not be read, such as
