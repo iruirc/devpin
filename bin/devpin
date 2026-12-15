@@ -19,6 +19,8 @@ Usage: devpin [--root <dir>] <command>
                                           write the choice into .devpin/*local
   use [--slot S] [--only-root | [--packages <glob>]…] --reset
                                           remove it
+  use --default [--slot S] [--only-root | [--packages <glob>]…] <device>
+                                          write the main device into .devpin/*default
   init [--default <device>]               create .devpin/
   check [--packages <glob>]…              find devices and undeclared slots written into commands
   --version
@@ -805,7 +807,7 @@ cmd_list() {
 # the root and in every package. Arguments are validated, and the device resolved and refused,
 # before anything is written.
 cmd_use() {
-  local slot="" only_root=0 reset=0 device="" have_device=0
+  local slot="" only_root=0 reset=0 device="" have_device=0 shared=0
   while (( $# > 0 )); do
     case $1 in
       --slot)
@@ -815,6 +817,7 @@ cmd_use() {
         ;;
       --only-root) only_root=1; shift ;;
       --reset)     reset=1; shift ;;
+      --default)   shared=1; shift ;;
       --packages)  take_packages "$@"; shift 2 ;;
       --*)         usage ;;
       *)
@@ -830,9 +833,14 @@ cmd_use() {
     (( have_device )) || usage
   fi
   (( only_root && $#PKG_FLAGS )) && usage
+  (( shared && reset )) && usage
 
   local rc=0
-  if (( ! reset )); then
+  if (( shared )); then
+    resolve_by_name "$device" ".devpin/${slot:+$slot.}default" || rc=$?
+    (( rc != 2 )) || usage
+    (( rc == 0 )) || exit 1
+  elif (( ! reset )); then
     resolve_device "$device" || rc=$?
     (( rc != 2 )) || usage
     (( rc == 0 )) || exit 1
@@ -849,6 +857,10 @@ cmd_use() {
     collect_packages
     announce_packages 2
     repos+=( "${PKG_DIRS[@]}" )
+  fi
+  if (( shared )); then
+    use_shared "$slot" "${repos[@]}"
+    return
   fi
 
   if (( reset )); then
@@ -886,6 +898,47 @@ cmd_use() {
     printf '  %-28s %s\n' "$(repo_label "$repo")" "$outcome"
   done
 
+  if (( failed )); then
+    print -u2 -r -- "devpin: $failed repositories not updated"
+    return 1
+  fi
+  return 0
+}
+
+# use_shared <slot> <repo>…: the --default half of cmd_use, USE_VALUE resolved: writes
+# .devpin/[S.]default by name into each repository, leaving a file that already holds the value
+# untouched, and names the repositories to commit. Never commits.
+use_shared() {
+  local slot=$1; shift
+  local file="${slot:+$slot.}default" local_file="${slot:+$slot.}local" var reset_cmd
+  print -r -- ".devpin/$file <- $USE_VALUE:"
+
+  var=$(env_name "$slot")
+  [[ -z ${(P)var:-} ]] || warn "$var is set and overrides .devpin/$file on this machine — unset it for the written value to apply"
+  if read_value "$ROOT/.devpin/$local_file" >/dev/null; then
+    reset_cmd="devpin use${slot:+ --slot $slot} --reset"
+    warn ".devpin/$local_file in the root overrides .devpin/$file on this machine — $reset_cmd for the written value to apply"
+  fi
+
+  local repo outcome current failed=0
+  local -a written
+  for repo in "$@"; do
+    current=$(read_value "$repo/.devpin/$file") || current=""
+    if [[ -n $current && $current == "$USE_VALUE" ]]; then
+      outcome=unchanged
+    elif mkdir -p -- "$repo/.devpin" 2>/dev/null && write_atomic "$repo/.devpin" "$file" "$USE_VALUE"; then
+      outcome=written
+      written+=( "$(repo_label "$repo")" )
+      if git -C "$repo" check-ignore -q ".devpin/$file" 2>/dev/null; then
+        outcome="written, WARNING: git ignores .devpin/$file here — no other clone will see it"
+      fi
+    else
+      outcome="FAILED to write"; (( failed++ ))
+    fi
+    printf '  %-28s %s\n' "$(repo_label "$repo")" "$outcome"
+  done
+
+  (( $#written )) && print -r -- "commit .devpin/$file in: ${(j:, :)written}"
   if (( failed )); then
     print -u2 -r -- "devpin: $failed repositories not updated"
     return 1

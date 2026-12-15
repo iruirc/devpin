@@ -466,3 +466,201 @@ R_DEV() { printf '%s,id=%s' "$DEV" "$DEV_ID"; }
   [ "$status" -eq 2 ]
   [ -z "$(find "$WORK/t" -name '*local' -path '*/.devpin/*')" ]
 }
+
+# ---------------------------------------------------------------- use --default
+
+# default_tree [dir]: the sibling layout under <dir> (default $WORK/t); cd into the app.
+default_tree() {
+  T=${1:-$WORK/t}
+  APP=$(sibling_tree "$T")
+  PA="$T/packages/pkgA"; PB="$T/packages/pkgB"
+  cd "$APP"
+}
+
+TWIN="platform=iOS Simulator,name=Twin Phone"
+
+@test "use --default writes the root and every package by name" {
+  default_tree
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  for d in "$APP" "$PA" "$PB"; do [ "$(cat "$d/.devpin/default")" = "$TWIN" ]; done
+  [ ! -e "$T/packages/notAPackage/.devpin" ]
+  [ "$(printf '%s\n' "$output" | head -n1)" = ".devpin/default <- $TWIN:" ]
+  assert_matches "$output" '^  MyApp +written$'
+  assert_matches "$output" '^  \.\./packages/pkgA +written$'
+  [ "$(printf '%s\n' "$output" | tail -n1)" = "commit .devpin/default in: MyApp, ../packages/pkgA, ../packages/pkgB" ]
+  [ -z "$stderr" ]
+}
+
+@test "use --default creates a missing .devpin/ in a package" {
+  default_tree
+  [ ! -e "$PA/.devpin" ]
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PA/.devpin/default")" = "$TWIN" ]
+}
+
+@test "use --default again is unchanged and touches nothing" {
+  default_tree
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  touch -t 202001010000 "$APP/.devpin/default" "$PA/.devpin/default" "$PB/.devpin/default"
+  before=$(stat -f %m "$APP/.devpin/default")
+  run --separate-stderr devpin use --default "$TWIN_ID_2"
+  [ "$status" -eq 0 ]
+  assert_matches "$output" '^  MyApp +unchanged$'
+  assert_matches "$output" '^  \.\./packages/pkgB +unchanged$'
+  refute_contains "$output" "written"
+  refute_contains "$output" "commit "
+  for d in "$APP" "$PA" "$PB"; do
+    [ "$(stat -f %m "$d/.devpin/default")" = "$before" ]
+    [ "$(cat "$d/.devpin/default")" = "$TWIN" ]
+  done
+}
+
+@test "a file whose first value matches but holds more lines is unchanged" {
+  default_tree
+  printf '%s\n# note\n' "$TWIN" > "$APP/.devpin/default"
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  assert_matches "$output" '^  MyApp +unchanged$'
+  [ "$(cat "$APP/.devpin/default")" = "$(printf '%s\n# note' "$TWIN")" ]
+}
+
+@test "a CRLF default holding the value is unchanged" {
+  default_tree
+  printf '%s  \r\n' "$TWIN" > "$APP/.devpin/default"
+  run --separate-stderr devpin use --default 'Twin Phone'
+  assert_matches "$output" '^  MyApp +unchanged$'
+}
+
+@test "use --default --slot runner writes runner.default" {
+  default_tree
+  put "$APP" config $'packages ../packages/*\nslot runner'
+  put "$APP" default "$DEFAULT_DEST"
+  run --separate-stderr devpin use --default --slot runner 'Twin Phone'
+  [ "$status" -eq 0 ]
+  for d in "$APP" "$PA" "$PB"; do [ "$(cat "$d/.devpin/runner.default")" = "$TWIN" ]; done
+  [ "$(cat "$APP/.devpin/default")" = "$DEFAULT_DEST" ]
+  [ ! -e "$PA/.devpin/default" ]
+  [ "$(printf '%s\n' "$output" | tail -n1)" = "commit .devpin/runner.default in: MyApp, ../packages/pkgA, ../packages/pkgB" ]
+}
+
+@test "use --default writes a UDID and a phone by name" {
+  default_tree
+  run --separate-stderr devpin use --default "$TWIN_ID_2"
+  [ "$(cat "$PA/.devpin/default")" = "$TWIN" ]
+  run --separate-stderr devpin use --default "$DEV_ID"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PA/.devpin/default")" = "$DEV,name=Dev Phone" ]
+}
+
+@test "use --default refuses an id and writes nothing" {
+  default_tree
+  git -C "$APP" add -A && git -C "$APP" commit -q -m tree
+  for arg in "$SIM,id=$SIM_ID" "$COMMA_ID"; do
+    run --separate-stderr devpin use --default "$arg"
+    [ "$status" -eq 1 ]
+    assert_contains "$stderr" "devpin: .devpin/default is shared through git — write the device by name (platform=…,name=…), not by id; a simulator's id differs on every machine"
+    [ -z "$output" ]
+    for d in "$APP" "$PA" "$PB"; do [ -z "$(git -C "$d" status --porcelain)" ]; done
+  done
+}
+
+@test "use --default --slot names the slot file in the refusal" {
+  default_tree
+  put "$APP" config $'packages ../packages/*\nslot runner'
+  run --separate-stderr devpin use --default --slot runner "$SIM,id=$SIM_ID"
+  [ "$status" -eq 1 ]
+  assert_contains "$stderr" "devpin: .devpin/runner.default is shared through git"
+}
+
+@test "use --default writes a platform= string as given" {
+  default_tree
+  run --separate-stderr devpin use --default "$SIM,name=iPhone 17 Pro"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PB/.devpin/default")" = "$SIM,name=iPhone 17 Pro" ]
+}
+
+@test "use --default --only-root and --packages pick the list as use does" {
+  default_tree
+  run --separate-stderr devpin use --default --only-root 'Twin Phone'
+  [ "$status" -eq 0 ]
+  [ -e "$APP/.devpin/default" ]
+  [ ! -e "$PA/.devpin/default" ]
+  run --separate-stderr devpin use --default --packages "$PB" 'Twin Phone'
+  [ "$status" -eq 0 ]
+  [ -e "$PB/.devpin/default" ]
+  [ ! -e "$PA/.devpin/default" ]
+  assert_contains "$stderr" "devpin: packages: --packages"
+}
+
+@test "use --default warns when this machine overrides the value" {
+  default_tree
+  put "$APP" config $'packages ../packages/*\nslot runner'
+  put "$APP" local "$DEFAULT_DEST"
+  DEVPIN_DESTINATION=x run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  assert_contains "$stderr" "devpin: warning: DEVPIN_DESTINATION is set and overrides .devpin/default on this machine — unset it for the written value to apply"
+  assert_contains "$stderr" "devpin: warning: .devpin/local in the root overrides .devpin/default on this machine — devpin use --reset for the written value to apply"
+  [ "$(cat "$PA/.devpin/default")" = "$TWIN" ]
+  put "$APP" runner.local "$DEFAULT_DEST"
+  DEVPIN_DESTINATION_RUNNER=x run --separate-stderr devpin use --default --slot runner 'Twin Phone'
+  [ "$status" -eq 0 ]
+  assert_contains "$stderr" "devpin: warning: DEVPIN_DESTINATION_RUNNER is set and overrides .devpin/runner.default on this machine"
+  assert_contains "$stderr" "devpin: warning: .devpin/runner.local in the root overrides .devpin/runner.default on this machine — devpin use --slot runner --reset for the written value to apply"
+}
+
+@test "use --default warns where git ignores the file" {
+  default_tree
+  printf '.devpin/default\n' >> "$PA/.gitignore"
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  assert_matches "$output" '^  \.\./packages/pkgA +written, WARNING: git ignores \.devpin/default here — no other clone will see it$'
+  assert_matches "$output" '^  MyApp +written$'
+}
+
+@test "use --default makes no commit" {
+  default_tree
+  local -a heads
+  for d in "$APP" "$PA" "$PB"; do heads+=( "$(git -C "$d" rev-parse HEAD)" ); done
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  i=0
+  for d in "$APP" "$PA" "$PB"; do
+    [ "$(git -C "$d" rev-parse HEAD)" = "${heads[$i]}" ]
+    assert_contains "$(git -C "$d" status --porcelain --untracked-files=all)" ".devpin/default"
+    i=$((i + 1))
+  done
+}
+
+@test "use --default with one unwritable package" {
+  default_tree
+  mkdir -p "$PB/.devpin"
+  chmod a-w "$PB/.devpin"
+  run --separate-stderr devpin use --default 'Twin Phone'
+  chmod u+w "$PB/.devpin"
+  [ "$status" -eq 1 ]
+  assert_matches "$output" '^  \.\./packages/pkgB +FAILED to write$'
+  [ "$(cat "$PA/.devpin/default")" = "$TWIN" ]
+  [ "$(printf '%s\n' "$output" | tail -n1)" = "commit .devpin/default in: MyApp, ../packages/pkgA" ]
+  assert_contains "$stderr" "devpin: 1 repositories not updated"
+}
+
+@test "use --default in a package path holding a space" {
+  default_tree "$WORK/My Projects"
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  for d in "$APP" "$PA" "$PB"; do [ "$(cat "$d/.devpin/default")" = "$TWIN" ]; done
+}
+
+@test "use --default from a package writes that package alone" {
+  default_tree
+  mkdir "$PA/.devpin"
+  cd "$PA"
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PA/.devpin/default")" = "$TWIN" ]
+  [ ! -e "$APP/.devpin/default" ]
+  [ "$(printf '%s\n' "$output" | tail -n1)" = "commit .devpin/default in: pkgA" ]
+}

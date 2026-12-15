@@ -114,3 +114,24 @@ setup() { common_setup; }
   [ ! -e "$WORK/other/Core/.devpin" ]
   refute_contains "$stderr" "packages:"
 }
+
+@test "use --default wrong invocations" {
+  local app
+  app=$(sibling_tree "$WORK")
+  cd "$app"
+  run --separate-stderr devpin use --default --reset
+  [ "$status" -eq 2 ]
+  assert_contains "$stderr" "Usage:"
+  run --separate-stderr devpin use --default
+  [ "$status" -eq 2 ]
+  run --separate-stderr devpin use --default 'Twin Phone' extra
+  [ "$status" -eq 2 ]
+  run --separate-stderr devpin use --default --only-root --packages "$WORK/packages/*" 'Twin Phone'
+  [ "$status" -eq 2 ]
+  [ ! -e "$app/.devpin/default" ]
+}
+
+@test "--help names use --default" {
+  run --separate-stderr devpin --help
+  assert_contains "$output" "use --default [--slot S] [--only-root | [--packages <glob>]…] <device>"
+}
