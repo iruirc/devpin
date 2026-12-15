@@ -161,3 +161,13 @@ expect_config_error() {
   [ "$status" -eq 1 ]
   assert_contains "$stderr" "config:1: unknown entry 'bogus'"
 }
+
+@test "a newer requires stops get, use --default and check before anything is written" {
+  write_config $'requires 999.0'
+  for c in "get" "use --default Twin\ Phone" "check"; do
+    eval "run --separate-stderr devpin $c"
+    [ "$status" -eq 1 ]
+    assert_contains "$stderr" "requires devpin 999.0"
+  done
+  [ "$(cat .devpin/default)" = "$DEFAULT_DEST" ]
+}

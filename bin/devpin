@@ -1237,6 +1237,49 @@ note_unapplied_ignores() {
   print -u2 -r -- "devpin: check-ignore paths inside packages (${(j:, :)inside}) are not applied to packages from $PKG_SOURCE"
 }
 
+DEF_FILES=()        # the root's default files with a value: default first, then S.default
+typeset -A DEF_ROOT # file -> the root's value
+typeset -A DEF_COUNT # file -> packages with a finding for it
+DEF_LINES=()
+
+# root_defaults: sets DEF_FILES and DEF_ROOT from $ROOT/.devpin and zeroes DEF_COUNT.
+root_defaults() {
+  local f name value
+  DEF_FILES=(); DEF_ROOT=(); DEF_COUNT=()
+  if value=$(read_value "$ROOT/.devpin/default"); then
+    DEF_FILES+=( default ); DEF_ROOT[default]=$value
+  fi
+  for f in "$ROOT"/.devpin/*.default(N); do
+    name=${${f:t}%.default}
+    [[ $name =~ $SLOT_RE ]] || continue
+    value=$(read_value "$f") || continue
+    DEF_FILES+=( "$name.default" ); DEF_ROOT[$name.default]=$value
+  done
+  local file
+  for file in "${DEF_FILES[@]}"; do DEF_COUNT[$file]=0; done
+  return 0
+}
+
+# default_lines <pkg>: sets DEF_LINES, the default findings of one package, and counts them in
+# DEF_COUNT. A package without a main default is a finding, one without S.default is not. Call it
+# directly, never inside $( ... ).
+default_lines() {
+  local pkg=$1 file value
+  DEF_LINES=()
+  for file in "${DEF_FILES[@]}"; do
+    if value=$(read_value "$pkg/.devpin/$file"); then
+      [[ $value == "${DEF_ROOT[$file]}" ]] && continue
+    elif [[ $file == default ]]; then
+      value=missing
+    else
+      continue
+    fi
+    DEF_LINES+=( ".devpin/$file: $value — the root has ${DEF_ROOT[$file]}" )
+    (( DEF_COUNT[$file]++ ))
+  done
+  return 0
+}
+
 cmd_check() {
   while (( $# > 0 )); do
     take_packages "$@" || usage
@@ -1247,6 +1290,7 @@ cmd_check() {
   collect_packages
   announce_packages 2
   note_unapplied_ignores
+  root_defaults
 
   local red="" green="" off=""
   if [[ -t 1 ]]; then red=$'\e[31m'; green=$'\e[32m'; off=$'\e[0m'; fi
@@ -1265,6 +1309,10 @@ cmd_check() {
     check_readable "$repo" || die "git cannot read $repo — fix the repository (git -C ${(q)repo} status shows why); an unreadable repository is not a clean one"
     out=$(check_repo "$repo" "$declared" "$CFG_PRESENT")
     lines=()
+    if [[ $repo != "$ROOT" ]] && (( $#DEF_FILES )); then
+      default_lines "$repo"
+      lines=( "${DEF_LINES[@]}" )
+    fi
     for rec in "${(@f)out}"; do
       [[ -n $rec ]] || continue
       flags=" ${rec%%$'\t'*} "
@@ -1283,8 +1331,10 @@ cmd_check() {
 
   local red2="" off2=""
   if [[ -t 2 ]]; then red2=$'\e[31m'; off2=$'\e[0m'; fi
-  if (( dests == 0 && $#names == 0 )); then
-    print -r -- "${green}✓${off} No hardcoded destination or undeclared slot in $repos repositories."
+  local file differ=0
+  for file in "${DEF_FILES[@]}"; do (( differ += DEF_COUNT[$file] )); done
+  if (( dests == 0 && $#names == 0 && differ == 0 )); then
+    print -r -- "${green}✓${off} No hardcoded destination, undeclared slot or differing default in $repos repositories."
   fi
   if (( dests )); then
     print -u2 -r -- "${red2}devpin: $dests hardcoded destinations — take the device from devpin get, or write it into .devpin/default${off2}"
@@ -1294,10 +1344,29 @@ cmd_check() {
     (( $#names > 1 )) && noun=slots
     print -u2 -r -- "${red2}devpin: $#names undeclared $noun (${(j:, :)names}) — declare it with 'slot ${names[1]}' in ${ROOT:t}/.devpin/config, or fix the spelling${off2}"
   fi
+  local n verb slot_opt value fix
+  for file in "${DEF_FILES[@]}"; do
+    n=${DEF_COUNT[$file]}
+    (( n )) || continue
+    verb="packages differ"
+    (( n == 1 )) && verb="package differs"
+    slot_opt=""
+    [[ $file == default ]] || slot_opt=" --slot ${file%.default}"
+    value=${DEF_ROOT[$file]}
+    if destination_id "$value" >/dev/null; then
+      fix="run devpin use --default$slot_opt <device> from the root (the root's value is an id; write it by name)"
+    else
+      fix="run devpin use --default$slot_opt ${(qq)value} from the root"
+    fi
+    print -u2 -r -- "${red2}devpin: $n $verb from ${ROOT:t}/.devpin/$file — $fix, then commit each repository${off2}"
+  done
   if (( unchecked )); then
     print -u2 -r -- "devpin: slots are not checked here — no .devpin/config; run devpin check from the project root"
   fi
-  (( dests || $#names )) && return 1
+  if (( ! CFG_PRESENT && $#PKG_DIRS == 0 )) && read_value "$ROOT/.devpin/default" >/dev/null; then
+    print -u2 -r -- "devpin: .devpin/default is not compared here — no package list; run devpin check from the project root"
+  fi
+  (( dests || $#names || differ )) && return 1
   return 0
 }
 

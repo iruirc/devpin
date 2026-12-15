@@ -470,3 +470,16 @@ expect_unavailable() {
   [ "$(xcrun_calls simctl)" -eq 1 ]
   [ "$(xcrun_calls devicectl)" -eq 1 ]
 }
+
+@test "in a package get reads its own local, whatever the app's default says" {
+  app=$(sibling_tree "$WORK/t")
+  put "$app" default "$SIM,name=iPhone 17"
+  put "$WORK/t/packages/pkgA" default "$SIM,name=iPhone 17"
+  put "$WORK/t/packages/pkgA" local "$SIM,name=iPhone 16"
+  cd "$WORK/t/packages/pkgA"
+  run --separate-stderr devpin get
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SIM,name=iPhone 16" ]
+  DEVPIN_DESTINATION="$SIM,name=Env" run --separate-stderr devpin get
+  [ "$output" = "$SIM,name=Env" ]
+}

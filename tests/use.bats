@@ -664,3 +664,20 @@ TWIN="platform=iOS Simulator,name=Twin Phone"
   [ ! -e "$APP/.devpin/default" ]
   [ "$(printf '%s\n' "$output" | tail -n1)" = "commit .devpin/default in: pkgA" ]
 }
+
+@test "9: after use --default and a commit in each repository check is clean" {
+  default_tree
+  put "$APP" default "$TWIN"
+  put "$PB" default "$SIM,name=iPhone 16"
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  for d in "$APP" "$PA" "$PB"; do
+    git -C "$d" add .devpin/default && git -C "$d" commit -q -m "main device"
+    [ -z "$(git -C "$d" status --porcelain -- .devpin/default)" ]
+  done
+  run --separate-stderr devpin check
+  [ "$status" -eq 0 ]
+  assert_contains "$output" "No hardcoded destination, undeclared slot or differing default in 3 repositories."
+}

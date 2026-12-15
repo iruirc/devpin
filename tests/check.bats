@@ -431,7 +431,7 @@ declare_runner() {
 @test "the clean line names both classes" {
   run --separate-stderr devpin check
   [ "$status" -eq 0 ]
-  assert_contains "$output" "No hardcoded destination or undeclared slot in 3 repositories."
+  assert_contains "$output" "No hardcoded destination, undeclared slot or differing default in 3 repositories."
 }
 
 @test "from a repository without config slots are not checked" {
@@ -441,7 +441,7 @@ declare_runner() {
   cd "$WORK/solo"
   run --separate-stderr devpin check
   [ "$status" -eq 0 ]
-  [ "$stderr" = "devpin: slots are not checked here — no .devpin/config; run devpin check from the project root" ]
+  [ "$stderr" = "$(printf '%s\n%s' "devpin: slots are not checked here — no .devpin/config; run devpin check from the project root" "devpin: .devpin/default is not compared here — no package list; run devpin check from the project root")" ]
 }
 
 @test "a slot in Markdown inline code is read without the backtick" {
@@ -528,4 +528,175 @@ declare_runner() {
   run --separate-stderr devpin check --packages "$WORK/n/MyApp/packages/pkgB"
   [ "$status" -eq 0 ]
   assert_contains "$stderr" "devpin: check-ignore paths inside packages (packages/pkgA/Docs/**) are not applied to packages from --packages"
+}
+
+# ---------------------------------------------------------------- package defaults
+
+V17="$SIM,name=iPhone 17"
+
+@test "1: packages sharing the root's default are clean" {
+  run --separate-stderr devpin check
+  [ "$status" -eq 0 ]
+  refute_contains "$output" ".devpin/default:"
+  [ -z "$stderr" ]
+}
+
+@test "2: a package default that differs is a finding" {
+  put "$WORK/packages/pkgB" default "$SIM,name=iPhone 16"
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "✗ ../packages/pkgB"
+  assert_contains "$output" ".devpin/default: $SIM,name=iPhone 16 — the root has $V17"
+  refute_contains "$output" "✗ ../packages/pkgA"
+  refute_contains "$output" "✗ MyApp"
+  [ "$stderr" = "devpin: 1 package differs from MyApp/.devpin/default — run devpin use --default '$V17' from the root, then commit each repository" ]
+  refute_contains "$output" "No hardcoded"
+}
+
+@test "3: a package without default, or without .devpin/, is a finding" {
+  put "$WORK/packages/pkgA" default ABSENT
+  rm -rf "$WORK/packages/pkgB/.devpin"
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "$(printf '✗ ../packages/pkgA\n.devpin/default: missing — the root has %s' "$V17")"
+  assert_contains "$output" "$(printf '✗ ../packages/pkgB\n.devpin/default: missing — the root has %s' "$V17")"
+  assert_contains "$stderr" "devpin: 2 packages differ from MyApp/.devpin/default"
+}
+
+@test "4: a package's local is not compared" {
+  put "$WORK/packages/pkgA" local "$SIM,name=iPhone 16"
+  put "$WORK/packages/pkgA" runner.local "$SIM,name=iPhone 16"
+  run --separate-stderr devpin check
+  [ "$status" -eq 0 ]
+}
+
+@test "7: a written device and a differing default in one run" {
+  declare_runner
+  put "$WORK/packages/pkgB" default "$SIM,name=iPhone 16"
+  line="xcodebuild $OPT '$SIM,name=iPhone 17'"
+  plant "$WORK/packages/pkgB/run.sh" "$line"
+  plant "$APP/Docs/Guide.md" 'devpin get --slot runer'
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "$(printf '✗ ../packages/pkgB\n.devpin/default: %s — the root has %s\n../packages/pkgB/run.sh:3:%s' "$SIM,name=iPhone 16" "$V17" "$line")"
+  [ "$(printf '%s\n' "$stderr" | wc -l | tr -d ' ')" -eq 3 ]
+  assert_contains "$(printf '%s\n' "$stderr" | sed -n 1p)" "devpin: 1 hardcoded destinations"
+  assert_contains "$(printf '%s\n' "$stderr" | sed -n 2p)" "undeclared slot"
+  assert_contains "$(printf '%s\n' "$stderr" | sed -n 3p)" "1 package differs from MyApp/.devpin/default"
+}
+
+@test "the comparison takes the list from --packages, DEVPIN_PACKAGES and config" {
+  make_package "$WORK/other/Core"
+  run --separate-stderr devpin check --packages "$WORK/other/*"
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "$(printf '✗ ../other/Core\n.devpin/default: missing')"
+  DEVPIN_PACKAGES="$WORK/other/*" run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "$(printf '✗ ../other/Core\n.devpin/default: missing')"
+  put "$WORK/packages/pkgA" default ABSENT
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "✗ ../packages/pkgA"
+}
+
+@test "a root without config compares a list from --packages" {
+  rm "$APP/.devpin/config"
+  put "$WORK/packages/pkgA" default "$SIM,name=iPhone 16"
+  run --separate-stderr devpin check --packages "$WORK/packages/*"
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "✗ ../packages/pkgA"
+  refute_contains "$stderr" "not compared here"
+}
+
+@test "a package with its own config is compared; a match without Package.swift is not" {
+  put "$WORK/packages/pkgA" config 'slot runner'
+  put "$WORK/packages/pkgA" default "$SIM,name=iPhone 16"
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "✗ ../packages/pkgA"
+  refute_contains "$output" "notAPackage"
+}
+
+@test "the root without default compares nothing" {
+  put "$APP" default ABSENT
+  put "$WORK/packages/pkgA" default "$SIM,name=iPhone 16"
+  put "$WORK/packages/pkgB" default ABSENT
+  run --separate-stderr devpin check
+  [ "$status" -eq 0 ]
+}
+
+@test "a root default of whitespace alone compares nothing" {
+  printf '  \n\n' > "$APP/.devpin/default"
+  put "$WORK/packages/pkgA" default ABSENT
+  run --separate-stderr devpin check
+  [ "$status" -eq 0 ]
+}
+
+@test "a slot default: missing in a package is clean, different is a finding" {
+  put "$APP" runner.default "$V17"
+  run --separate-stderr devpin check
+  [ "$status" -eq 0 ]
+  put "$WORK/packages/pkgB" runner.default "$SIM,name=iPhone 16"
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "$(printf '✗ ../packages/pkgB\n.devpin/runner.default: %s — the root has %s' "$SIM,name=iPhone 16" "$V17")"
+  refute_contains "$output" "pkgA"
+  [ "$stderr" = "devpin: 1 package differs from MyApp/.devpin/runner.default — run devpin use --default --slot runner '$V17' from the root, then commit each repository" ]
+}
+
+@test "a package's slot default the root lacks is not compared" {
+  put "$WORK/packages/pkgA" runner.default "$SIM,name=iPhone 16"
+  run --separate-stderr devpin check
+  [ "$status" -eq 0 ]
+}
+
+@test "a # first line in a package default differs" {
+  printf '# main device\n%s\n' "$V17" > "$WORK/packages/pkgA/.devpin/default"
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" ".devpin/default: # main device — the root has $V17"
+}
+
+@test "a CRLF package default equals the root's" {
+  printf '%s \r\n' "$V17" > "$WORK/packages/pkgA/.devpin/default"
+  run --separate-stderr devpin check
+  [ "$status" -eq 0 ]
+}
+
+@test "a root value holding an id gives the <device> fix" {
+  put "$APP" default "$SIM,id=$SIM_ID"
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$stderr" "devpin: 2 packages differ from MyApp/.devpin/default — run devpin use --default <device> from the root (the root's value is an id; write it by name), then commit each repository"
+}
+
+@test "the nested layout is compared" {
+  nest=$(nested_tree "$WORK/n")
+  put "$nest" default "$V17"
+  put "$nest/packages/pkgA" default "$V17"
+  put "$nest/packages/pkgB" default "$SIM,name=iPhone 16"
+  cd "$nest"
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "$(printf '✗ packages/pkgB\n.devpin/default: %s' "$SIM,name=iPhone 16")"
+  refute_contains "$output" "✗ packages/pkgA"
+}
+
+@test "a package path holding a space is compared" {
+  sp="$WORK/My Projects"
+  app=$(sibling_tree "$sp")
+  put "$app" default "$V17"
+  put "$sp/packages/pkgA" default "$V17"
+  cd "$app"
+  run --separate-stderr devpin check
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "$(printf '✗ ../packages/pkgB\n.devpin/default: missing')"
+  refute_contains "$output" "✗ ../packages/pkgA"
+}
+
+@test "a root with config and no packages prints no not-compared line" {
+  put "$APP" config 'slot runner'
+  run --separate-stderr devpin check
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
 }
