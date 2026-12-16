@@ -572,8 +572,10 @@ resolve_by_name() {
 
   if [[ $arg == *platform=* ]]; then
     local has_platform=0
+    arg=${arg##[[:space:]]#}
+    arg=${arg%%[[:space:]]#}
     for part in "${(@s:,:)arg}"; do
-      [[ $part == id=* ]] && { refuse_by_id "$file"; return 1 }
+      [[ ${part##[[:space:]]#} == id=* ]] && { refuse_by_id "$file"; return 1 }
       [[ $part == platform=?* ]] && has_platform=1
     done
     (( has_platform )) || return 2

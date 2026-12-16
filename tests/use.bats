@@ -681,3 +681,21 @@ TWIN="platform=iOS Simulator,name=Twin Phone"
   [ "$status" -eq 0 ]
   assert_contains "$output" "No hardcoded destination, undeclared slot or differing default in 3 repositories."
 }
+
+@test "use --default with a padded platform= string writes it trimmed and repeats as unchanged" {
+  default_tree
+  run --separate-stderr devpin use --default " $SIM,name=iPhone 17 Pro  "
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PA/.devpin/default")" = "$SIM,name=iPhone 17 Pro" ]
+  run --separate-stderr devpin use --default "$SIM,name=iPhone 17 Pro "
+  [ "$status" -eq 0 ]
+  refute_contains "$output" "written"
+}
+
+@test "use --default refuses an id part after a space" {
+  default_tree
+  run --separate-stderr devpin use --default "$SIM, id=$SIM_ID"
+  [ "$status" -eq 1 ]
+  assert_contains "$stderr" "is shared through git"
+  [ ! -e "$APP/.devpin/default" ]
+}
