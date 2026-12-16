@@ -700,3 +700,14 @@ V17="$SIM,name=iPhone 17"
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
 }
+
+@test "an unreadable package default is a finding named as such, without a shell error" {
+  chmod 000 "$WORK/packages/pkgA/.devpin/default"
+  run --separate-stderr devpin check
+  chmod 644 "$WORK/packages/pkgA/.devpin/default"
+  [ "$status" -eq 1 ]
+  assert_contains "$output" "$(printf '✗ ../packages/pkgA\n.devpin/default: unreadable — the root has %s' "$V17")"
+  refute_contains "$stderr" "permission denied"
+  refute_contains "$stderr" "read_value"
+  assert_contains "$stderr" "devpin: 1 package differs from MyApp/.devpin/default"
+}

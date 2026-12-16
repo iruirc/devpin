@@ -531,6 +531,7 @@ TWIN="platform=iOS Simulator,name=Twin Phone"
   default_tree
   printf '%s  \r\n' "$TWIN" > "$APP/.devpin/default"
   run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
   assert_matches "$output" '^  MyApp +unchanged$'
 }
 
@@ -549,6 +550,7 @@ TWIN="platform=iOS Simulator,name=Twin Phone"
 @test "use --default writes a UDID and a phone by name" {
   default_tree
   run --separate-stderr devpin use --default "$TWIN_ID_2"
+  [ "$status" -eq 0 ]
   [ "$(cat "$PA/.devpin/default")" = "$TWIN" ]
   run --separate-stderr devpin use --default "$DEV_ID"
   [ "$status" -eq 0 ]
@@ -698,4 +700,44 @@ TWIN="platform=iOS Simulator,name=Twin Phone"
   [ "$status" -eq 1 ]
   assert_contains "$stderr" "is shared through git"
   [ ! -e "$APP/.devpin/default" ]
+}
+
+@test "use --default takes a lower-case UDID" {
+  default_tree
+  run --separate-stderr devpin use --default "$(printf '%s' "$TWIN_ID_2" | tr 'A-Z' 'a-z')"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PA/.devpin/default")" = "$TWIN" ]
+}
+
+@test "use --default refuses a name a simulator and a phone share" {
+  default_tree
+  run --separate-stderr devpin use --default 'Shared Phone'
+  [ "$status" -eq 1 ]
+  assert_contains "$stderr" "'Shared Phone' names 2 devices"
+  assert_contains "$stderr" "$SIM,name=Shared Phone"
+  assert_contains "$stderr" "$DEV,name=Shared Phone"
+  [ -z "$output" ]
+  for d in "$APP" "$PA" "$PB"; do [ ! -e "$d/.devpin/default" ]; done
+}
+
+@test "use --default warns where git ignores a file already holding the value" {
+  default_tree
+  put "$PA" default "$TWIN"
+  printf '.devpin/default\n' >> "$PA/.gitignore"
+  run --separate-stderr devpin use --default 'Twin Phone'
+  [ "$status" -eq 0 ]
+  assert_matches "$output" '^  \.\./packages/pkgA +unchanged, WARNING: git ignores \.devpin/default here — no other clone will see it$'
+}
+
+@test "use --default replaces an unreadable default without a shell error" {
+  default_tree
+  put "$PA" default "$TWIN"
+  chmod 000 "$PA/.devpin/default"
+  run --separate-stderr devpin use --default 'Twin Phone'
+  chmod 644 "$PA/.devpin/default" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  refute_contains "$stderr" "permission denied"
+  refute_contains "$stderr" "read_value"
+  assert_matches "$output" '^  \.\./packages/pkgA +written$'
+  [ "$(cat "$PA/.devpin/default")" = "$TWIN" ]
 }

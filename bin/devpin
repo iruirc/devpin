@@ -77,6 +77,13 @@ read_value() {
   return 1
 }
 
+# read_shared <file>: read_value for a git-tracked default compared or rewritten by devpin; returns
+# 3, quietly, when the file exists but cannot be read.
+read_shared() {
+  [[ -e $1 && ! -r $1 ]] && return 3
+  read_value "$1"
+}
+
 # env_name [slot]: the environment variable of a slot (the main slot when empty).
 env_name() {
   if [[ -z ${1:-} ]]; then
@@ -926,9 +933,12 @@ use_shared() {
   local repo outcome current failed=0
   local -a written
   for repo in "$@"; do
-    current=$(read_value "$repo/.devpin/$file") || current=""
+    current=$(read_shared "$repo/.devpin/$file") || current=""
     if [[ -n $current && $current == "$USE_VALUE" ]]; then
       outcome=unchanged
+      if git -C "$repo" check-ignore -q ".devpin/$file" 2>/dev/null; then
+        outcome="unchanged, WARNING: git ignores .devpin/$file here — no other clone will see it"
+      fi
     elif mkdir -p -- "$repo/.devpin" 2>/dev/null && write_atomic "$repo/.devpin" "$file" "$USE_VALUE"; then
       outcome=written
       written+=( "$(repo_label "$repo")" )
@@ -1267,11 +1277,15 @@ root_defaults() {
 # DEF_COUNT. A package without a main default is a finding, one without S.default is not. Call it
 # directly, never inside $( ... ).
 default_lines() {
-  local pkg=$1 file value
+  local pkg=$1 file value rc
   DEF_LINES=()
   for file in "${DEF_FILES[@]}"; do
-    if value=$(read_value "$pkg/.devpin/$file"); then
+    rc=0
+    value=$(read_shared "$pkg/.devpin/$file") || rc=$?
+    if (( rc == 0 )); then
       [[ $value == "${DEF_ROOT[$file]}" ]] && continue
+    elif (( rc == 3 )); then
+      value=unreadable
     elif [[ $file == default ]]; then
       value=missing
     else
