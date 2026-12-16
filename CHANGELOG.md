@@ -6,6 +6,8 @@ All notable changes to devpin are listed here. The format follows
 
 ## Unreleased
 
+## 1.2.0 — 2026-12-16
+
 ### Upgrading
 
 - `devpin check` with packages now fails for a project whose package `.devpin/default` differs from the
