@@ -26,6 +26,9 @@ All notable changes to devpin are listed here. The format follows
   `default` is shared through git and a simulator's UDID differs on every machine.
 - `devpin check` prints `✓ No hardcoded destination, undeclared slot or differing default in N
   repositories.` when clean.
+- `devpin use`, `use --default` and `init --default` refuse a string that holds `platform=` but has
+  no part beginning with it, such as `generic/platform=iOS`, with a reason and exit 1, instead of the
+  usage text and exit 2.
 
 ## 1.1.0 — 2026-11-27
 

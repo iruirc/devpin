@@ -521,7 +521,8 @@ resolve_device() {
         return 0
       fi
     done
-    return 2
+    refuse_no_device "$arg"
+    return 1
   fi
 
   if ! load_choices; then
@@ -560,6 +561,12 @@ resolve_device() {
   return 1
 }
 
+# refuse_no_device <arg>: a string holding platform= with no part beginning with it, such as
+# generic/platform=iOS: it builds but cannot test or run.
+refuse_no_device() {
+  print -u2 -r -- "devpin: '$1' names no device — pass a simulator or phone, or a platform=…,name=… string"
+}
+
 # refuse_by_id <file>: the reason a git-tracked default is not written by id.
 refuse_by_id() {
   print -u2 -r -- "devpin: $1 is shared through git — write the device by name (platform=…,name=…), not by id; a simulator's id differs on every machine"
@@ -585,7 +592,7 @@ resolve_by_name() {
       [[ ${part##[[:space:]]#} == id=* ]] && { refuse_by_id "$file"; return 1 }
       [[ $part == platform=?* ]] && has_platform=1
     done
-    (( has_platform )) || return 2
+    (( has_platform )) || { refuse_no_device "$arg"; return 1 }
     USE_VALUE=$arg
     return 0
   fi

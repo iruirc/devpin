@@ -226,7 +226,9 @@ Without `devicectl`: the simulators alone and a warning. Exit 1 when `simctl` it
 ### `devpin use [--slot S] [--only-root | [--packages <glob>]…] <device>`
 
 `<device>` is a device name, a UDID, or a string holding `platform=`. A name or UDID is written as
-`platform=…,id=<UDID>`; a `platform=` string is written as given.
+`platform=…,id=<UDID>`; a `platform=` string is written as given. A string with no comma-separated
+part beginning with `platform=`, such as `generic/platform=iOS`, is refused: it names no device, and a
+generic destination builds but cannot test or run.
 
 ```
 $ devpin use "iPhone 17"

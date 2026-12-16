@@ -199,3 +199,10 @@ version_xy() { devpin --version | cut -d. -f1,2; }
   assert_contains "$stderr" "no available simulator or paired phone 'No Such Phone' — see devpin list"
   [ ! -e .devpin ]
 }
+
+@test "--default refuses a generic destination with a reason" {
+  run --separate-stderr devpin init --default 'generic/platform=iOS'
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "devpin: 'generic/platform=iOS' names no device — pass a simulator or phone, or a platform=…,name=… string" ]
+  [ ! -e .devpin ]
+}

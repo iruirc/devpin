@@ -97,10 +97,20 @@ expect_refused() {
 
 @test "not a device is a wrong invocation" {
   local arg
-  for arg in "" xplatform=iOS platform= $'Test Phone\nx'; do
+  for arg in "" $'Test Phone\nx'; do
     run --separate-stderr devpin use "$arg"
     [ "$status" -eq 2 ]
     assert_contains "$stderr" "Usage:"
+    [ ! -e .devpin/local ]
+  done
+}
+
+@test "a platform= string naming no device is refused with a reason" {
+  local arg
+  for arg in xplatform=iOS platform=; do
+    run --separate-stderr devpin use "$arg"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "devpin: '$arg' names no device — pass a simulator or phone, or a platform=…,name=… string" ]
     [ ! -e .devpin/local ]
   done
 }
@@ -740,4 +750,15 @@ TWIN="platform=iOS Simulator,name=Twin Phone"
   refute_contains "$stderr" "read_value"
   assert_matches "$output" '^  \.\./packages/pkgA +written$'
   [ "$(cat "$PA/.devpin/default")" = "$TWIN" ]
+}
+
+@test "a generic destination is refused with a reason, by use and use --default" {
+  default_tree
+  for opt in "" "--default"; do
+    run --separate-stderr devpin use $opt 'generic/platform=iOS'
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "devpin: 'generic/platform=iOS' names no device — pass a simulator or phone, or a platform=…,name=… string" ]
+    [ -z "$output" ]
+  done
+  for d in "$APP" "$PA" "$PB"; do [ ! -e "$d/.devpin/local" ] && [ ! -e "$d/.devpin/default" ]; done
 }
