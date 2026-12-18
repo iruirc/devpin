@@ -6,6 +6,8 @@ All notable changes to devpin are listed here. The format follows
 
 ## Unreleased
 
+## 1.2.1 — 2026-12-18
+
 ### Fixed
 
 - Paired phones are found again with Xcode 27, where `xcrun devicectl` renamed the column holding
