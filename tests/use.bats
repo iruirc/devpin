@@ -87,6 +87,21 @@ expect_refused() {
   assert_contains "$stderr" "devicectl unavailable"
 }
 
+@test "a devicectl error refuses a phone naming the error" {
+  export STUB_DEVICECTL_ERROR='ERROR: The device list is busy.'
+  run --separate-stderr devpin use "$DEV_ID"
+  expect_refused
+  assert_contains "$stderr" "devpin: xcrun devicectl failed: The device list is busy. — paired phones were not searched"
+  refute_contains "$stderr" "unavailable"
+}
+
+@test "an older Xcode resolves a phone through the Reality column" {
+  export STUB_DEVICECTL_FIDELITY=Reality
+  run --separate-stderr devpin use 'Dev Phone'
+  expect_written "$DEV,id=$DEV_ID"
+  [ -z "$stderr" ]
+}
+
 @test "a non-iOS device is refused" {
   local arg
   for arg in 'My Watch' "$WATCH_ID" 'Test Watch' "$WATCH_SIM_ID"; do

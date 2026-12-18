@@ -55,6 +55,27 @@ setup() { common_setup; }
   assert_contains "$output" "$SIM_ID"
 }
 
+@test "the stub devicectl checks the columns it is asked for" {
+  local cols=(--hide-headers --hide-default-columns --columns name --columns identifier)
+  run --separate-stderr xcrun devicectl list devices "${cols[@]}" --columns Fidelity --columns Platform
+  [ "$status" -eq 0 ]
+  assert_contains "$output" "Dev Phone"
+  run --separate-stderr xcrun devicectl list devices "${cols[@]}" --columns Reality --columns Platform
+  [ "$status" -eq 1 ]
+  assert_contains "$stderr" "Unknown column 'Reality'"
+  run --separate-stderr xcrun devicectl list devices "${cols[@]}" --columns Platform
+  [ "$status" -eq 65 ]
+  STUB_DEVICECTL_FIDELITY=Reality run --separate-stderr xcrun devicectl list devices "${cols[@]}" --columns Fidelity --columns Platform
+  [ "$status" -eq 1 ]
+  assert_contains "$stderr" "Unknown column 'Fidelity'"
+  STUB_DEVICECTL_FIDELITY=Reality run --separate-stderr xcrun devicectl list devices "${cols[@]}" --columns Reality --columns Platform
+  [ "$status" -eq 0 ]
+  assert_contains "$output" "Dev Phone"
+  STUB_DEVICECTL_ERROR='ERROR: busy' run --separate-stderr xcrun devicectl list devices "${cols[@]}" --columns Fidelity
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "ERROR: busy" ]
+}
+
 @test "the helpers build repositories and record xcrun calls" {
   local app
   app="$(sibling_tree "$WORK/s")"

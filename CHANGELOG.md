@@ -6,6 +6,17 @@ All notable changes to devpin are listed here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- Paired phones are found again with Xcode 27, where `xcrun devicectl` renamed the column holding
+  `physical`/`simulated` from `Reality` to `Fidelity` and refused the old name. devpin took the refusal
+  for a missing `devicectl`: `devpin list` showed no phones, `devpin use <phone>` refused, `devpin get`
+  passed a phone's id unchecked. devpin now asks for `Fidelity` and, on an older Xcode that does not know
+  it, for `Reality`.
+- When `xcrun devicectl` answers with an error, the warnings of `list`, `use` and `get` and the
+  description in `show` name it (`devicectl failed: <first line of the error>`) instead of saying
+  `devicectl unavailable`, which now means only that Xcode has no `devicectl`.
+
 ## 1.2.0 — 2026-12-16
 
 ### Upgrading

@@ -400,6 +400,22 @@ expect_unavailable() {
   assert_contains "$stderr" "devpin: warning: id $GONE_ID was not found, but xcrun devicectl could not be read — the id was not checked"
 }
 
+@test "a devicectl error is named in the warning" {
+  export STUB_DEVICECTL_ERROR='ERROR: The device list is busy.'
+  put "$WORK/repo" local "$SIM,id=$GONE_ID"
+  run --separate-stderr devpin get
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SIM,id=$GONE_ID" ]
+  assert_contains "$stderr" "devpin: warning: id $GONE_ID was not found, but xcrun devicectl could not be read — the id was not checked"
+  assert_contains "$stderr" "devpin: warning: xcrun devicectl failed: The device list is busy."
+}
+
+@test "an older Xcode accepts a phone quietly" {
+  export STUB_DEVICECTL_FIDELITY=Reality
+  put "$WORK/repo" local "$DEV,id=$DEV_ID"
+  expect_value "$DEV,id=$DEV_ID"
+}
+
 @test "without devicectl a known simulator passes quietly" {
   export STUB_DEVICECTL=
   put "$WORK/repo" local "$A"

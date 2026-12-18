@@ -1,5 +1,11 @@
 #!/bin/bash
 # Stand-in for xcrun: answers only `simctl list devices [available]` and `devicectl list devices`.
+#
+# devicectl checks the columns it is asked for, as the real one does. STUB_DEVICECTL_FIDELITY names
+# the column holding physical/simulated: Fidelity (Xcode 27, the default) or Reality (older Xcode).
+# Any other column it does not know is refused with the real error and exit 1. A request without
+# that column is exit 65: the fixture would not match what was asked. STUB_DEVICECTL_ERROR, when
+# set, is printed to stderr with exit 1 instead of the list (devicectl answering with an error).
 echo "${1-} ${2-} ${3-}" >> "${XCRUN_RECORD:-/dev/null}"
 case "${1-} ${2-} ${3-}" in
   "simctl list devices")
@@ -12,6 +18,32 @@ case "${1-} ${2-} ${3-}" in
     ;;
   "devicectl list devices")
     [ -s "${STUB_DEVICECTL-}" ] || exit 1
+    if [ -n "${STUB_DEVICECTL_ERROR-}" ]; then
+      echo "$STUB_DEVICECTL_ERROR" >&2
+      exit 1
+    fi
+    fidelity="${STUB_DEVICECTL_FIDELITY:-Fidelity}"
+    asked=""
+    shift 3
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --columns ]; then
+        case "${2-}" in
+          name|identifier|Platform|"$fidelity") ;;
+          *)
+            echo "ERROR: Unknown column '${2-}'. Fields from the JSON output can be used directly, written as 'properties.<category>.<field>' (for example, 'properties.state.visibilityClass'). Commonly-used fields: Identifier, Name, $fidelity, Platform, UDID. (com.apple.dt.CoreDeviceError error 28002 (0x6D62))" >&2
+            echo "       InvalidColumns = [\"${2-}\"]" >&2
+            exit 1
+            ;;
+        esac
+        [ "${2-}" = "$fidelity" ] && asked=1
+        shift
+      fi
+      shift
+    done
+    if [ -z "$asked" ]; then
+      echo "stub: devicectl was not asked for the $fidelity column" >&2
+      exit 65
+    fi
     cat "$STUB_DEVICECTL"
     ;;
   *)

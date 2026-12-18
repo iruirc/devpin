@@ -92,6 +92,27 @@ show_tree() {
   assert_contains "$output" "$(row ../packages/pkgB runner local "$R (unknown to simctl, devicectl unavailable)")"
 }
 
+@test "a devicectl error is named" {
+  app=$(show_tree)
+  cd "$app"
+  export STUB_DEVICECTL_ERROR='ERROR: The device list is busy.'
+  run --separate-stderr devpin show
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  assert_contains "$output" "$(row MyApp main local "$GONE (unknown to simctl, devicectl failed: The device list is busy.)")"
+  assert_contains "$output" "$(row ../packages/pkgB runner local "$R (unknown to simctl, devicectl failed: The device list is busy.)")"
+}
+
+@test "an older Xcode reads devicectl twice and names the phone" {
+  app=$(show_tree)
+  cd "$app"
+  export STUB_DEVICECTL_FIDELITY=Reality XCRUN_RECORD="$WORK/xcrun.log"
+  run --separate-stderr devpin show
+  [ "$status" -eq 0 ]
+  assert_contains "$output" "$(row ../packages/pkgB runner local "$R (Dev Phone)")"
+  [ "$(xcrun_calls devicectl)" -eq 2 ]
+}
+
 @test "without simctl says so" {
   app=$(show_tree)
   cd "$app"

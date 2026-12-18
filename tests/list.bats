@@ -47,6 +47,31 @@ row() { printf '  %-36s %s\n' "$1" "$2"; }
   refute_contains "$output" "Devices:"
 }
 
+@test "an older Xcode lists phones through the Reality column" {
+  export STUB_DEVICECTL_FIDELITY=Reality XCRUN_RECORD="$WORK/rec"
+  run --separate-stderr devpin list
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  assert_contains "$output" "$(row 'Dev Phone' "$DEV_ID")"
+  [ "$(xcrun_calls devicectl)" -eq 2 ]
+}
+
+@test "Xcode 27 lists phones with one devicectl call" {
+  export XCRUN_RECORD="$WORK/rec"
+  run --separate-stderr devpin list
+  [ "$status" -eq 0 ]
+  assert_contains "$output" "$(row 'Dev Phone' "$DEV_ID")"
+  [ "$(xcrun_calls devicectl)" -eq 1 ]
+}
+
+@test "a devicectl error is named in the warning" {
+  export STUB_DEVICECTL_ERROR=$'ERROR: The device list is busy.\n  more detail'
+  run --separate-stderr devpin list
+  [ "$status" -eq 0 ]
+  refute_contains "$output" "Devices:"
+  [ "$stderr" = "devpin: warning: xcrun devicectl failed: The device list is busy. — paired phones are not listed" ]
+}
+
 @test "list takes no argument" {
   run --separate-stderr devpin list extra
   [ "$status" -eq 2 ]

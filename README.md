@@ -221,7 +221,9 @@ Devices:
   Dev Phone                            00008120-000AAAABBBBCCCC1
 ```
 
-Without `devicectl`: the simulators alone and a warning. Exit 1 when `simctl` itself fails.
+Without `devicectl`: the simulators alone and a warning — `devicectl unavailable` when Xcode has no
+`devicectl`, `devicectl failed: <reason>` with the first line of its error when it answers one. Exit 1
+when `simctl` itself fails.
 
 ### `devpin use [--slot S] [--only-root | [--packages <glob>]…] <device>`
 
@@ -422,8 +424,12 @@ stub first on `PATH`; no test depends on the devices of the machine it runs on.
 
 - `tests/helpers/bin/xcrun` is the stub. It answers `xcrun simctl list devices [available]` and `xcrun
   devicectl list devices …` from fixtures, and anything else with exit 64. `STUB_SIMCTL` and
-  `STUB_DEVICECTL` name the files it prints (an empty `STUB_DEVICECTL` makes `devicectl` fail);
-  `XCRUN_RECORD` names a file it appends each call to.
+  `STUB_DEVICECTL` name the files it prints (an empty `STUB_DEVICECTL` makes `devicectl` fail with
+  nothing on stderr, as a missing `devicectl` does); `XCRUN_RECORD` names a file it appends each call
+  to. Its `devicectl` checks the columns it is asked for, as the real one does: it refuses a column it
+  does not know with the real error, and exits 65 when the column holding `physical` was not asked for.
+  `STUB_DEVICECTL_FIDELITY` names that column — `Fidelity` (Xcode 27, the default) or `Reality` (an
+  older Xcode); `STUB_DEVICECTL_ERROR` makes it print that text to stderr and exit 1.
 - `tests/helpers/fixtures/simctl.txt` and `devicectl.txt` hold the fixed device lists: available and
   unavailable simulators, two devices sharing a name, phones, a watch.
 - `tests/helpers/common.bash` holds the shared setup and helpers: `make_repo`, `make_package`, `put`,

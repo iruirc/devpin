@@ -371,7 +371,8 @@ repo_label() {
 SIMCTL_LIST=""
 SIMCTL_STATE=""       # "" (not read yet) | loaded | unavailable
 DEVICECTL_LIST=""
-DEVICECTL_STATE=""
+DEVICECTL_STATE=""    # "" (not read yet) | loaded | unavailable (no devicectl) | failed (it answered an error)
+DEVICECTL_REASON=""   # when failed: the first line of what devicectl printed to stderr
 FOUND_NAME=""
 FOUND_UNAVAILABLE=""  # "unavailable, <reason>" (or just "unavailable"), empty when usable
 
@@ -400,14 +401,55 @@ load_simulators() {
   return 0
 }
 
+#
+# The column holding physical/simulated is Fidelity since Xcode 27 and Reality before it: devpin asks
+# for Fidelity, and asks again for Reality only when devicectl refuses Fidelity as an unknown column.
+# A devicectl that answers with an error is failed, with the first line of its stderr kept as the
+# reason; xcrun finding no devicectl at all (an empty stderr or xcrun's own error) is unavailable.
 load_devices() {
   [[ -z $DEVICECTL_STATE ]] || return 0
-  if DEVICECTL_LIST=$(xcrun devicectl list devices --hide-headers --hide-default-columns --columns name --columns identifier --columns Reality --columns Platform 2>/dev/null); then
-    DEVICECTL_STATE=loaded
+  local column err errfile line
+  errfile=$(mktemp "${TMPDIR:-/tmp}/devpin.XXXXXX") || errfile=/dev/null
+  for column in Fidelity Reality; do
+    if DEVICECTL_LIST=$(xcrun devicectl list devices --hide-headers --hide-default-columns --columns name --columns identifier --columns $column --columns Platform 2>$errfile); then
+      DEVICECTL_STATE=loaded
+      break
+    fi
+    DEVICECTL_LIST=""
+    err=""
+    [[ $errfile == /dev/null ]] || err=$(<$errfile)
+    [[ $err == *"Unknown column '$column'"* ]] || break
+  done
+  [[ $errfile == /dev/null ]] || rm -f -- $errfile
+  [[ $DEVICECTL_STATE == loaded ]] && return 0
+
+  for line in "${(@f)err}"; do
+    line=${line##[[:space:]]#}
+    line=${line%%[[:space:]]#}
+    [[ -n $line ]] && break
+  done
+  if [[ -z $line || $line == "xcrun: error:"* ]]; then
+    DEVICECTL_STATE=unavailable
   else
-    DEVICECTL_LIST=""; DEVICECTL_STATE=unavailable
+    DEVICECTL_STATE=failed
+    DEVICECTL_REASON=${line#ERROR: }
   fi
   return 0
+}
+
+# devicectl_unread: succeeds when devicectl was read and gave no list.
+devicectl_unread() {
+  [[ $DEVICECTL_STATE == unavailable || $DEVICECTL_STATE == failed ]]
+}
+
+# devicectl_problem: prints why devicectl gave no list, as "devicectl unavailable" or
+# "devicectl failed: <reason>".
+devicectl_problem() {
+  if [[ $DEVICECTL_STATE == failed ]]; then
+    print -r -- "devicectl failed: $DEVICECTL_REASON"
+  else
+    print -r -- "devicectl unavailable"
+  fi
 }
 
 # find_device <id>: succeeds when a simulator or a paired device answers to the id, setting
@@ -449,11 +491,11 @@ find_device() {
 # unread_lists: prints which of the lists could not be read, for the warning; both loaders must
 # have run (find_device failing guarantees it, unless simctl answered).
 unread_lists() {
-  if [[ $SIMCTL_STATE == unavailable && $DEVICECTL_STATE == unavailable ]]; then
+  if [[ $SIMCTL_STATE == unavailable ]] && devicectl_unread; then
     print -r -- "xcrun simctl and xcrun devicectl"
   elif [[ $SIMCTL_STATE == unavailable ]]; then
     print -r -- "xcrun simctl"
-  elif [[ $DEVICECTL_STATE == unavailable ]]; then
+  elif devicectl_unread; then
     print -r -- "xcrun devicectl"
   fi
 }
@@ -555,8 +597,8 @@ resolve_device() {
   fi
 
   print -u2 -r -- "devpin: no available simulator or paired phone '$arg' — see devpin list"
-  if [[ $DEVICECTL_STATE == unavailable ]]; then
-    print -u2 -r -- "devpin: xcrun devicectl unavailable — paired phones were not searched"
+  if devicectl_unread; then
+    print -u2 -r -- "devpin: xcrun $(devicectl_problem) — paired phones were not searched"
   fi
   return 1
 }
@@ -638,8 +680,8 @@ resolve_by_name() {
   fi
 
   print -u2 -r -- "devpin: no available simulator or paired phone '$arg' — see devpin list"
-  if [[ $DEVICECTL_STATE == unavailable ]]; then
-    print -u2 -r -- "devpin: xcrun devicectl unavailable — paired phones were not searched"
+  if devicectl_unread; then
+    print -u2 -r -- "devpin: xcrun $(devicectl_problem) — paired phones were not searched"
   fi
   return 1
 }
@@ -717,6 +759,7 @@ cmd_get() {
     fi
   elif [[ -n $(unread_lists) ]]; then
     warn "id $id was not found, but $(unread_lists) could not be read — the id was not checked"
+    [[ $DEVICECTL_STATE != failed ]] || warn "xcrun $(devicectl_problem)"
   else
     die "no simulator or paired device with id $id on this machine — $hint"
   fi
@@ -738,8 +781,10 @@ describe() {
     fi
   elif [[ $SIMCTL_STATE == unavailable && $DEVICECTL_STATE == unavailable ]]; then
     DESCRIBED="$value (simctl and devicectl unavailable)"
-  elif [[ $DEVICECTL_STATE == unavailable ]]; then
-    DESCRIBED="$value (unknown to simctl, devicectl unavailable)"
+  elif [[ $SIMCTL_STATE == unavailable ]] && devicectl_unread; then
+    DESCRIBED="$value (simctl unavailable, $(devicectl_problem))"
+  elif devicectl_unread; then
+    DESCRIBED="$value (unknown to simctl, $(devicectl_problem))"
   elif [[ $SIMCTL_STATE == unavailable ]]; then
     DESCRIBED="$value (unknown to devicectl, simctl unavailable)"
   else
@@ -808,8 +853,8 @@ cmd_list() {
     printf '  %-36s %s\n' "${row#* }" "${row%% *}"
   done
 
-  if [[ $DEVICECTL_STATE == unavailable ]]; then
-    warn "xcrun devicectl unavailable — paired phones are not listed"
+  if devicectl_unread; then
+    warn "xcrun $(devicectl_problem) — paired phones are not listed"
     return 0
   fi
   print -r -- "Devices:"
